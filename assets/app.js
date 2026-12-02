@@ -12,7 +12,7 @@ const st = {
   cur: null, pair: null, shownAt: 0, last: null, busy: false, cache: new Map(), off: [], fileOff: [], preview: false, lastPres: 0,
 };
 const cntKey = () => 'akpil-count-' + st.me;
-const myCount = () => +(localStorage.getItem(cntKey()) || 0);
+const myCount = () => (st.preview ? st.demoCount || 0 : +(localStorage.getItem(cntKey()) || 0));
 const addCount = (d) => localStorage.setItem(cntKey(), Math.max(0, myCount() + d));
 
 function toast(msg, cls = '', ms = 2200) {
@@ -74,6 +74,7 @@ async function enter(who) {
     st.key = await crypto.subtle.importKey('raw', Uint8Array.from(atob(k.trim()), (c) => c.charCodeAt(0)), 'AES-GCM', false, ['decrypt']);
   } catch (e) { console.warn(e); return fatal('자료를 불러오지 못했어요. 새로고침해 주세요.'); }
   if (who.role === 'admin') return adminScreen();
+  if (who.role === 'demo') { st.preview = true; st.demo = true; st.demoCount = 0; }
   startJudging();
 }
 
@@ -117,7 +118,7 @@ function startJudging() {
 }
 
 function route() {
-  if (st.ctrl && st.ctrl.open === false) { st.pair = null; return closedScreen(); }
+  if (st.ctrl && st.ctrl.open === false && !st.demo) { st.pair = null; return closedScreen(); }
   const next = st.man.files.find((f) => !st.done[f.id]);
   if (!next) { st.pair = null; if (st.cur) api.claim(st.cur, null); return finalScreen(); }
   if (next.id !== st.cur) {
@@ -143,10 +144,11 @@ function finalScreen() {
 
 function judgeScreen() {
   app.innerHTML = `<div class="judge">
+    ${st.demo ? '<div class="demo">시연 모드 · 판정이 저장되지 않아요</div>' : ''}
     <div class="jhead">
       <div class="row"><span class="file" id="hfile"></span><span id="hno"></span><span class="me" id="hme"></span></div>
       <div class="bar"><i id="hbar" style="width:0"></i></div>
-      <div class="row" style="margin-top:4px;opacity:.85"><span id="hsub"></span><span>${esc(st.who.name)}${st.preview ? ' · 미리보기(저장 안 함)' : ''}</span></div>
+      <div class="row" style="margin-top:4px;opacity:.85"><span id="hsub"></span><span>${esc(st.who.name)}${st.preview && !st.demo ? ' · 미리보기(저장 안 함)' : ''}</span></div>
     </div>
     <div class="q">어느 쪽 글씨가 더 알아보기 힘든가요?</div>
     <div class="pair">
@@ -155,7 +157,7 @@ function judgeScreen() {
     </div>
     <div class="btns"><button class="pick" data-w="a">A가 더 악필</button><button class="pick" data-w="b">B가 더 악필</button></div>
     <div class="btns2"><button data-w="t">비슷함</button><button data-w="s">건너뛰기</button><button id="undo">되돌리기</button></div>
-    <div class="foot"><button class="link" id="help">판정 기준</button>·<button class="link danger" id="rep">이름·학번이 보여요</button>${st.preview ? '·<button class="link" id="back">교사 화면</button>' : ''}</div>
+    <div class="foot"><button class="link" id="help">판정 기준</button>·<button class="link danger" id="rep">이름·학번이 보여요</button>${st.preview && !st.demo ? '·<button class="link" id="back">교사 화면</button>' : ''}</div>
   </div>`;
   app.querySelectorAll('[data-w]').forEach((b) => (b.onclick = () => choose(b.dataset.w)));
   $('#undo').onclick = undo; $('#help').onclick = help; $('#rep').onclick = reportDialog;
@@ -164,7 +166,7 @@ function judgeScreen() {
   app.querySelectorAll('.card img').forEach((im) => (im.onclick = () => zoom(im.id === 'ia' ? 'a' : 'b')));
   window.onresize = fitImages;
   updateHead();
-  if (!localStorage.getItem('akpil-help-seen')) { localStorage.setItem('akpil-help-seen', '1'); help(); }
+  if (st.demo ? !st.demoHelp : !localStorage.getItem('akpil-help-seen')) { if (st.demo) st.demoHelp = true; else localStorage.setItem('akpil-help-seen', '1'); help(); }
 }
 
 function updateHead() {
@@ -241,7 +243,7 @@ async function choose(w) {
       if (w !== 's') { addCount(1); const c = myCount(); if (c % 50 === 0) toast(`판정 ${c}개 돌파! 고마워요`, 'gold'); }
       if (Date.now() - st.lastPres > 20000) { st.lastPres = Date.now(); api.presence(p.f, myCount()); }
       checkDone(p.f);
-    } else st.last = { f: p.f, key: null, pair: p, w, t: Date.now() };
+    } else { st.last = { f: p.f, key: null, pair: p, w, t: Date.now() }; if (w !== 's') st.demoCount = (st.demoCount || 0) + 1; }
   } catch (e) { st.busy = false; $('#c' + w)?.classList.remove('picked'); return toast('저장이 안 됐어요. 인터넷을 확인하고 다시 눌러 주세요'); }
   st.busy = false;
   updateHead();
@@ -260,7 +262,7 @@ async function undo() {
   if (L.f !== st.cur) return toast('지난 문항의 판정은 되돌릴 수 없어요');
   st.last = null;
   try { if (L.key) await api.undo(L.f, L.key); } catch { return toast('되돌리지 못했어요'); }
-  if (L.key && L.w !== 's') addCount(-1);
+  if (L.w !== 's') { if (L.key) addCount(-1); else if (st.preview) st.demoCount = Math.max(0, (st.demoCount || 0) - 1); }
   toast('방금 판정을 지웠어요. 다시 골라 주세요');
   updateHead(); newPair({ a: L.pair.a, b: L.pair.b, ph: L.pair.ph });
 }
@@ -283,7 +285,7 @@ function reportDialog() {
     m.remove(); if (!b.dataset.r) return;
     const id = b.dataset.r === 'a' ? p.a : p.b;
     if (!st.preview) { try { await api.report(p.f, id, 'name'); } catch { return toast('신고가 저장되지 않았어요. 다시 눌러 주세요'); } }
-    toast('신고했어요. 고마워요'); newPair();
+    toast(st.demo ? '시연이라 신고는 저장되지 않아요' : '신고했어요. 고마워요'); newPair();
   }));
 }
 async function zoom(side) {
