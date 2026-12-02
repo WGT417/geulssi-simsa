@@ -24,12 +24,39 @@ function modal(html) {
   const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = `<div class="box">${html}</div>`; document.body.append(m);
   m.addEventListener('click', (e) => { if (e.target === m) m.remove(); }); return m;
 }
+// ───────── 홈 화면 설치 (PWA)
+const ua = navigator.userAgent;
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const inApp = /KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\//i.test(ua);
+const iosSafari = isIOS && /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|KAKAOTALK/i.test(ua);
+const touch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; drawInstall(); });
+window.addEventListener('appinstalled', () => { installEvt = null; drawInstall(); toast('홈 화면에 설치했어요. 이제 아이콘으로 들어오면 돼요', 'gold', 3500); });
+function installHint(mode) {
+  if (standalone) return '';
+  if (installEvt) return '<button class="inst">📲 홈 화면에 설치</button>';
+  if (mode === 'button' || !touch) return '';
+  if (inApp) return '<p class="small">홈 화면에 설치하려면 오른쪽 위 메뉴에서 <b>다른 브라우저로 열기</b>를 누르세요.</p>';
+  if (iosSafari) return '<p class="small">홈 화면에 설치: 아래쪽 <b>공유</b> 버튼 → <b>홈 화면에 추가</b>. 설치한 앱에서는 코드를 한 번 더 넣어요.</p>';
+  if (isIOS) return '<p class="small">아이폰은 <b>Safari</b>로 열어야 홈 화면에 설치할 수 있어요.</p>';
+  return '<p class="small">브라우저 메뉴(⋮)에서 <b>홈 화면에 추가</b>(또는 앱 설치)를 누르면 앱처럼 쓸 수 있어요.</p>';
+}
+function drawInstall() {
+  document.querySelectorAll('.install').forEach((el) => {
+    el.innerHTML = installHint(el.dataset.mode);
+    const b = el.querySelector('.inst'); if (b) b.onclick = async () => { const e = installEvt; if (!e) return; e.prompt(); try { await e.userChoice; } catch {} installEvt = null; drawInstall(); };
+  });
+}
+
 const loading = () => { app.innerHTML = '<div class="center"><div class="spinner"></div></div>'; };
 
 // ───────── 시작 · 로그인
 async function boot() {
   // 이미 열린 창에서 개인 링크(#c=코드)를 열면 브라우저가 페이지를 다시 읽지 않으므로 직접 다시 읽음
   window.addEventListener('hashchange', () => { if (/c=[A-Za-z0-9]+/.test(location.hash)) location.reload(); });
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   loading();
   try { api = (await import(useMock ? './mock.js' : './fb.js')).api; } catch (e) { return fatal('연결 모듈을 불러오지 못했어요. 새로고침해 주세요.'); }
   try { st.me = await api.uid(); } catch { return fatal('서버에 연결하지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.'); }
@@ -55,7 +82,9 @@ function loginScreen(code) {
     </div>
     <button class="primary big" id="go">입장하기</button>
     <p class="err" id="err"></p>
+    <div class="install"></div>
   </div></div>`;
+  drawInstall();
   const go = async () => {
     const c = $('#code').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (!c) return ($('#err').textContent = '선생님께 받은 위원 코드를 넣어 주세요.');
@@ -136,7 +165,8 @@ function route() {
 
 function closedScreen() {
   app.innerHTML = `<div class="center"><div class="hero"><span class="woogyeom">우겸T</span><h1>지금은 쉬는 시간</h1>
-  <p class="lead">선생님이 심사를 열면 바로 이어서 할 수 있어요.</p><div class="stat"><div><b>${myCount()}</b><span>내 판정</span></div></div></div></div>`;
+  <p class="lead">선생님이 심사를 열면 바로 이어서 할 수 있어요.</p><div class="stat"><div><b>${myCount()}</b><span>내 판정</span></div></div><div class="install"></div></div></div>`;
+  drawInstall();
 }
 function finalScreen() {
   app.innerHTML = `<div class="center"><div class="hero"><span class="woogyeom">우겸T</span><div class="badge">🏅</div><h1>심사 완료!</h1>
@@ -160,7 +190,7 @@ function judgeScreen() {
     </div>
     <div class="btns"><button class="pick" data-w="a">A가 더 악필</button><button class="pick" data-w="b">B가 더 악필</button></div>
     <div class="btns2"><button data-w="t">비슷함</button><button data-w="s">건너뛰기</button><button id="undo">되돌리기</button></div>
-    <div class="foot"><button class="link" id="help">판정 기준</button>·<button class="link danger" id="rep">이름·학번이 보여요</button>${st.preview && !st.demo ? '·<button class="link" id="back">교사 화면</button>' : ''}</div>
+    <div class="foot"><button class="link" id="help">판정 기준</button>·<button class="link danger" id="rep">이름·학번이 보여요</button>${st.preview && !st.demo ? '·<button class="link" id="back">교사 화면</button>' : ''}<span class="install" data-mode="button"></span></div>
   </div>`;
   app.querySelectorAll('[data-w]').forEach((b) => (b.onclick = () => choose(b.dataset.w)));
   $('#undo').onclick = undo; $('#help').onclick = help; $('#rep').onclick = reportDialog;
@@ -168,6 +198,7 @@ function judgeScreen() {
   app.querySelectorAll('[data-z]').forEach((b) => (b.onclick = () => zoom(b.dataset.z)));
   app.querySelectorAll('.card img').forEach((im) => (im.onclick = () => zoom(im.id === 'ia' ? 'a' : 'b')));
   window.onresize = fitImages;
+  drawInstall();
   updateHead();
   if (st.demo ? !st.demoHelp : !localStorage.getItem('akpil-help-seen')) { if (st.demo) st.demoHelp = true; else localStorage.setItem('akpil-help-seen', '1'); help(); }
 }

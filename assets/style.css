@@ -99,3 +99,6 @@ table.t tr.cur td { background: var(--gold2); }
 .reports img { width: 100%; border: 1px solid var(--line); border-radius: 8px; margin: 6px 0; }
 .small { font-size: 12px; color: var(--sub); }
 .tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.install .small { margin: 12px 0 0; line-height: 1.5; }
+.install .inst { margin-top: 12px; font-size: 14px; background: var(--gold2); border-color: var(--gold); color: var(--navy); font-weight: 700; }
+.foot .install .inst { margin: 0 0 0 6px; padding: 3px 10px; font-size: 12px; }
