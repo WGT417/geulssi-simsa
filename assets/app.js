@@ -28,6 +28,8 @@ const loading = () => { app.innerHTML = '<div class="center"><div class="spinner
 
 // ───────── 시작 · 로그인
 async function boot() {
+  // 이미 열린 창에서 개인 링크(#c=코드)를 열면 브라우저가 페이지를 다시 읽지 않으므로 직접 다시 읽음
+  window.addEventListener('hashchange', () => { if (/c=[A-Za-z0-9]+/.test(location.hash)) location.reload(); });
   loading();
   try { api = (await import(useMock ? './mock.js' : './fb.js')).api; } catch (e) { return fatal('연결 모듈을 불러오지 못했어요. 새로고침해 주세요.'); }
   try { st.me = await api.uid(); } catch { return fatal('서버에 연결하지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.'); }
@@ -45,7 +47,8 @@ function loginScreen(code) {
     <span class="woogyeom">우겸T</span>
     <h1>글씨 심사 위원회</h1>
     <p class="lead">두 답안을 보고 더 알아보기 힘든 글씨를 골라 주세요.<br>위원 여러분의 판정이 모여 순위가 만들어져요.</p>
-    <input type="text" id="code" maxlength="10" placeholder="위원 코드" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(code)}">
+    <input type="text" id="code" maxlength="10" placeholder="위원 코드 8자리" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(code)}">
+    <p class="small" style="margin:6px 0 0">${code ? '개인 링크의 코드가 들어가 있어요.' : '선생님이 준 개인 링크로 들어오면 코드가 저절로 들어가요.'}</p>
     <div class="pledge">위원 약속
       <label><input type="checkbox" class="pl"> 답안은 누구 것인지 모르게 나와요. 짐작이 가도 말하거나 적지 않을게요.</label>
       <label><input type="checkbox" class="pl"> 화면을 찍거나 저장하지 않고, 코드를 다른 사람에게 주지 않을게요.</label>
