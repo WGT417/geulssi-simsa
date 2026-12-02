@@ -245,7 +245,7 @@ async function showPair() {
     $('#ca').classList.remove('loading'); $('#cb').classList.remove('loading');
     $('#ca .scroll').scrollTop = 0; $('#cb .scroll').scrollTop = 0;
     fitImages(); st.shownAt = Date.now();
-    setTimeout(() => { if (st.pair === p) app.querySelectorAll('.pick').forEach((b) => b.classList.remove('wait')); }, 600);
+    setTimeout(() => { if (st.pair === p) app.querySelectorAll('.pick').forEach((b) => b.classList.remove('wait')); }, 350);
   } catch (e) { console.warn(e); toast('그림을 불러오지 못했어요. 다른 쌍을 보여 줄게요'); setTimeout(() => newPair(), 800); return; }
   prefetch();
 }
@@ -267,7 +267,7 @@ async function choose(w) {
   const p = st.pair; if (!p || st.busy) return;
   if (st.shownAt === Infinity) return;
   const ms = Date.now() - st.shownAt;
-  if (ms < 600 && w !== 's') return toast('조금 더 보고 골라 주세요');
+  if (ms < 350 && w !== 's') return; // 그림이 뜨자마자 눌린 것(두 번 누름 등)은 무시
   st.busy = true;
   if (w === 'a' || w === 'b') $('#c' + w).classList.add('picked');
   try {
@@ -302,7 +302,7 @@ async function undo() {
 }
 function help() {
   const m = modal(`<h2>판정 기준</h2>
-    <p><b>더 알아보기 힘든 글씨</b>를 고르면 돼요.</p>
+    <p>오래 읽지 말고, <b>딱 봤을 때 더 알아보기 힘든 글씨</b>를 바로 고르면 돼요.</p>
     <ul><li>글자 모양을 알아보기 어렵다</li><li>획이 뭉개지거나 날려 썼다</li><li>글자 크기·간격이 들쭉날쭉하다</li><li>줄을 벗어나 삐뚤빼뚤하다</li></ul>
     <p><b>보지 않는 것</b>: 내용이 맞는지, 맞춤법, 글의 길이, 연필 진하기. 글씨가 얼마나 읽기 힘든지만 봐요.</p>
     <p>둘이 거의 같으면 <b>비슷함</b>, 그림이 잘 안 보이거나 판단이 어려우면 <b>건너뛰기</b>. 잘못 눌렀으면 <b>되돌리기</b>.</p>
@@ -356,8 +356,8 @@ function adminScreen() {
       if (!r.vs.length) continue;
       const ag = r.s.valid >= 30 ? C.agreement(r.ids, r.vs, r.ex) : { byU: {} };
       for (const v of r.vs) {
-        const nm = nameOf(v.u); const x = (U[nm] = U[nm] || { n: 0, skip: 0, undo: 0, ms: [], ag: [0, 0], last: 0 });
-        if (v.undo) { x.undo++; continue; } if (v.w === 's') x.skip++; else x.n++; if (v.ms) x.ms.push(v.ms); x.last = Math.max(x.last, v.t || 0);
+        const nm = nameOf(v.u); const x = (U[nm] = U[nm] || { n: 0, skip: 0, undo: 0, ms: [], ag: [0, 0], last: 0, first: 0, dec: 0 });
+        if (v.undo) { x.undo++; continue; } if (v.w === 's') x.skip++; else x.n++; if (v.w === 'a' || v.w === 'b') { x.dec++; if (v.w === 'a') x.first++; } if (v.ms) x.ms.push(v.ms); x.last = Math.max(x.last, v.t || 0);
       }
       for (const [u, a] of Object.entries(ag.byU)) { const nm = nameOf(u); if (U[nm]) { U[nm].ag[0] += a[0]; U[nm].ag[1] += a[1]; } }
     }
@@ -382,10 +382,10 @@ function adminScreen() {
       ${reps.length ? `<h2>이름·학번 신고 (확인 필요)</h2><div class="reports">${reps.map((r) => `<div class="r"><b>${esc(fileOf(r.f).label)}</b> · 답안 ${esc(r.a)} · 신고: ${r.by.map((b) => esc(b.n) + ' ' + ago(b.t)).join(', ')}
         <img data-img="${r.f}/${r.a}" alt="신고된 답안"><div class="tools"><button data-ok="${r.f}/${r.a}">문제 없음 (다시 쓰기)</button><button data-hide="${r.f}/${r.a}">계속 숨기기</button></div></div>`).join('')}</div>` : ''}
       <h2>위원</h2>
-      <table class="t"><tr><th>위원</th><th>판정</th><th>건너뜀</th><th>되돌림</th><th>중간 판정 시간</th><th>일치도</th><th>마지막</th></tr>
-        ${Object.entries(U).sort((a, b) => b[1].n - a[1].n).map(([nm, x]) => `<tr><td>${esc(nm)}</td><td>${x.n}</td><td>${x.skip}</td><td>${x.undo}</td><td>${med(x.ms)}</td><td>${x.ag[1] ? Math.round((100 * x.ag[0]) / x.ag[1]) + '%' : '-'}</td><td>${ago(x.last)}</td></tr>`).join('') || '<tr><td colspan="7" class="small">아직 판정이 없어요</td></tr>'}
+      <table class="t"><tr><th>위원</th><th>판정</th><th>건너뜀</th><th>되돌림</th><th>중간 판정 시간</th><th>A(위) 고른 비율</th><th>일치도</th><th>마지막</th></tr>
+        ${Object.entries(U).sort((a, b) => b[1].n - a[1].n).map(([nm, x]) => `<tr><td>${esc(nm)}</td><td>${x.n}</td><td>${x.skip}</td><td>${x.undo}</td><td>${med(x.ms)}</td><td>${x.dec ? Math.round((100 * x.first) / x.dec) + '%' : '-'}</td><td>${x.ag[1] ? Math.round((100 * x.ag[0]) / x.ag[1]) + '%' : '-'}</td><td>${ago(x.last)}</td></tr>`).join('') || '<tr><td colspan="8" class="small">아직 판정이 없어요</td></tr>'}
       </table>
-      <p class="small">일치도 = 그 위원이 고른 쪽이 위원 전체로 만든 순위와 같은 비율. 70% 아래로 많이 낮으면 대충 누르는 건 아닌지 살펴보세요. 중간 판정 시간이 1초 안팎이면 너무 빠른 거예요.</p>
+      <p class="small">첫인상으로 고르기 때문에 판정 시간은 1~2초로 짧아도 괜찮아요. 대충 누르는지는 이렇게 봐요: <b>A(위) 고른 비율</b>이 80% 넘거나 20% 아래면 한쪽만 누르는 것(A·B 자리는 무작위라 보통 50% 안팎), <b>일치도</b>(그 위원이 고른 쪽이 위원 전체 순위와 같은 비율)가 다른 위원보다 많이 낮으면(예: 65% 아래) 살펴보세요.</p>
       <h2>문항별 진행</h2>
       <table class="t"><tr><th>문항</th><th>판정</th><th>진행</th><th>상태</th><th></th></tr>
         ${rows.map((r) => `<tr class="${cur && r === cur ? 'cur' : ''}"><td>${esc(r.f.label)}</td><td>${r.s.valid}</td>
