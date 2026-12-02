@@ -125,7 +125,18 @@ function img(f, a) {
   return p;
 }
 const fileOf = (f) => st.man.files.find((x) => x.id === f);
-const excluded = (f) => new Set([...Object.keys(st.reports[f] || {}), ...Object.keys(st.hidden[f] || {})]);
+// 빠진 답안(문항별 상위 100에서 밀려남, manifest out:1)은 짝·하위 30에서 빠지고 순위 계산에는 기준점으로 남음
+const outIds = (f) => (st.man.files.find((x) => x.id === f)?.ans || []).filter((x) => x.out).map((x) => x.a);
+const excluded = (f) => new Set([...Object.keys(st.reports[f] || {}), ...Object.keys(st.hidden[f] || {}), ...outIds(f)]);
+const fileMax = (f) => st.man.files.find((x) => x.id === f)?.max || C.MAX;
+// 답안 풀이 바뀌면 DB ctrl/ver 를 올림 → 열려 있는 화면은 새 파일을 받아 다시 시작
+async function checkVer(v) {
+  const want = v && v.ver ? +v.ver : 0; const have = (st.man && st.man.ver) || 1;
+  if (!want || want <= have) return;
+  const k = 'akpil-reload-' + want; const n = +(sessionStorage.getItem(k) || 0); if (n >= 2) return; sessionStorage.setItem(k, n + 1);
+  try { await Promise.all(['./', 'index.html', 'assets/app.js', 'assets/core.js', 'assets/fb.js', 'assets/style.css', 'assets/config.js', 'data/manifest.json'].map((u) => fetch(u, { cache: 'reload' }))); } catch {}
+  location.reload();
+}
 const votesOf = (f) => Object.entries(st.votes[f] || {}).map(([k, v]) => ({ k, ...v }));
 
 // ───────── 판정
@@ -133,7 +144,7 @@ function startJudging() {
   st.off.forEach((u) => u && u()); st.off = [];
   let first = true;
   const onChange = () => { if (!first) route(); };
-  st.off.push(api.on('ctrl', (v) => { st.ctrl = v || { open: true }; onChange(); }));
+  st.off.push(api.on('ctrl', (v) => { st.ctrl = v || { open: true }; checkVer(v); onChange(); }));
   st.off.push(api.on('done', (v) => { st.done = v || {}; onChange(); }));
   st.off.push(api.on('reports', (v) => { st.reports = v || {}; if (st.pair && excluded(st.pair.f).has(st.pair.a) + excluded(st.pair.f).has(st.pair.b)) newPair(); }));
   st.off.push(api.on('hidden', (v) => { st.hidden = v || {}; }));
@@ -288,7 +299,7 @@ function checkDone(f) {
   const F = fileOf(f); const ids = F.ans.map((x) => x.a); const vs = votesOf(f);
   const n = vs.filter((v) => !v.undo && v.w !== 's').length; if (n < C.TARGET) return;
   if (++doneCheckN % 4 && n < C.MAX) return;
-  const s = C.status(ids, vs, excluded(f));
+  const s = C.status(ids, vs, excluded(f), { max: fileMax(f) });
   if (s.done) api.markDone(f, { n: s.valid, diff: s.stableDiff ?? -1 });
 }
 async function undo() {
@@ -334,16 +345,16 @@ function adminScreen() {
   st.off.forEach((u) => u && u()); st.off = []; document.onkeydown = null; window.onresize = null;
   const D = { votes: {}, raters: {}, codes: {}, presence: {}, reports: {}, hidden: {}, done: {}, ctrl: { open: true } };
   let timer = null; const later = () => { clearTimeout(timer); timer = setTimeout(draw, 700); };
-  for (const k of Object.keys(D)) st.off.push(api.on(k, (v) => { D[k] = v || (k === 'ctrl' ? { open: true } : {}); later(); }));
+  for (const k of Object.keys(D)) st.off.push(api.on(k, (v) => { D[k] = v || (k === 'ctrl' ? { open: true } : {}); if (k === 'ctrl') checkVer(v); later(); }));
   app.innerHTML = `<div class="admin"><h1><span class="woogyeom">우겸T</span> 글씨 심사 위원회 · 교사 화면</h1><div id="adm"><div class="spinner"></div></div></div>`;
   const nameOf = (u) => { const r = D.raters[u]; const c = r && D.codes[r.code]; return c ? c.name : r ? '(지운 코드)' : '?'; };
   const imgsDone = new Map();
   function draw() {
     const now = api.now(); const files = st.man.files;
     const rows = files.map((f) => {
-      const ids = f.ans.map((x) => x.a); const ex = new Set([...Object.keys(D.reports[f.id] || {}), ...Object.keys(D.hidden[f.id] || {})]);
+      const ids = f.ans.map((x) => x.a); const ex = new Set([...Object.keys(D.reports[f.id] || {}), ...Object.keys(D.hidden[f.id] || {}), ...outIds(f.id)]);
       const vs = Object.entries(D.votes[f.id] || {}).map(([k, v]) => ({ k, ...v }));
-      const s = vs.length ? C.status(ids, vs, ex) : { valid: 0, minCnt: 0, phase: 1, stableDiff: null, done: false };
+      const s = vs.length ? C.status(ids, vs, ex, { max: f.max || C.MAX }) : { valid: 0, minCnt: 0, phase: 1, stableDiff: null, done: false };
       return { f, ids, ex, vs, s, done: !!D.done[f.id] };
     });
     const cur = rows.find((r) => !r.done);
@@ -407,7 +418,7 @@ function adminScreen() {
   }
 }
 function downloadCsv(D, nameOf) {
-  const lines = [['file', 'item', 'vote_id', 'time', 'rater', 'uid', 'a_shown_first', 'b_shown_second', 'choice', 'phase', 'ms', 'undone'].join(',')];
+  const lines = [['file', 'item', 'vote_id', 'time', 'rater', 'uid', 'a_shown_first', 'b_shown_second', 'choice', 'phase(1 random 2 boundary 3 repeat 4 catch-up)', 'ms', 'undone'].join(',')];
   for (const f of st.man.files) for (const [k, v] of Object.entries(D.votes[f.id] || {})) {
     lines.push([f.id, f.label, k, v.t ? new Date(v.t).toISOString() : '', nameOf(v.u), v.u, v.a, v.b, v.w, v.ph, v.ms || '', v.undo ? 1 : 0].map((x) => `"${String(x).replace(/"/g, '""')}"`).join(','));
   }

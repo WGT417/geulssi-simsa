@@ -7,6 +7,8 @@ export const TARGET = 500;          // 파일당 목표 판정 수 (비슷함 �
 export const MAX = 600;             // 안정되지 않아도 여기서 끝
 export const STABLE_WINDOW = 100;   // 마지막 100판정 전후로 하위 30이 1개 이하 바뀌면 안정
 export const REPEAT_P = 0.06;       // 다른 위원이 본 쌍 다시 보여 주기 (일치도)
+// 단계 ph: 1 무작위 · 2 경계 집중 · 3 다시 보기 · 4 새 답안 따라잡기
+// 답안 풀이 바뀌면(문항별 상위 100 갱신) 빠진 답안은 excluded로 넘김 → 순위 계산(fit)에는 남아 다른 답안의 기준점이 되고, 짝·하위 30에서는 빠짐
 
 // votes: [{a, b, w}] (a, b = 익명 id, w = 'a' | 'b' | 't'); idx: id → 번호
 export function fit(n, votes, idx, start) {
@@ -61,7 +63,8 @@ export function status(ids, votesAll, excluded, opt = {}) {
     const wa = new Set(worst(A.th, S.active, S.K)), wb = worst(B.th, S.active, S.K);
     stableDiff = wb.filter((i) => !wa.has(i)).length;
   }
-  const done = S.valid.length >= max || (S.valid.length >= target && minCnt >= PHASE1_MIN && stableDiff !== null && stableDiff <= 1);
+  // 새로 들어온 답안까지 모두 최소 비교 수를 채워야 끝 (그 뒤 안정되거나 상한)
+  const done = minCnt >= PHASE1_MIN && (S.valid.length >= max || (S.valid.length >= target && stableDiff !== null && stableDiff <= 1));
   return { valid: S.valid.length, minCnt, phase, stableDiff, done, K: S.K, active: S.active.length };
 }
 
@@ -89,6 +92,13 @@ export function nextPair(st) {
     }
   }
 
+  // 따라잡기: 1단계가 끝난 뒤 새로 들어온 답안(비교 수 < 5)을 먼저 — 상대는 이미 자리 잡은 답안 중 무작위
+  const lag = act.filter((i) => eff(i) < PHASE1_MIN);
+  if (!phase1 && lag.length) {
+    const lo = Math.min(...lag.map(eff)); const i = shuffle(lag.filter((x) => eff(x) === lo))[0];
+    const cands = shuffle(act.filter((j) => ok(i, j) && S.cnt[j] >= PHASE1_MIN && !S.pairs.has(pk(ids[i], ids[j]))));
+    if (cands.length) return { a: ids[i], b: ids[cands[0]], ph: 4 };
+  }
   // 2단계: 경계(30위 언저리) 근처에서 아직 헷갈리는 답안
   const F = fit(n, S.valid, S.idx);
   // 다시 보기 쌍: 다른 위원이 한 번 판정한 쌍을 이 위원에게
